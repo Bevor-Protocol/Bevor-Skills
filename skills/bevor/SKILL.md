@@ -34,9 +34,9 @@ Use it for any security work on a smart contract codebase: an audit, validating 
 - **Project:** one codebase, inside a workspace. The current directory is linked to one.
 - **Analysis:** a line of security work on the project, like a git branch. The directory has one selected analysis, and commands act on it.
 - **Version:** the code and its findings at one point, like a git commit. HEAD is the latest; commands read and write HEAD unless given `--version`. Each sync adds a version on top of HEAD.
-- **Finding:** a security issue at a location in the code: a graph node or a file and line range. It's attached to the entrypoints that reach that location.
-- **Coverage:** which entrypoints each tool has reviewed. Recording a finding marks the entrypoints it touches as partially covered by your tool. Marking an entrypoint covered says you reviewed it end to end, with or without findings.
-- **Borrowing:** when a sync adds a version, findings and coverage on unchanged entrypoint execution paths carry over from the version before it. Only new and changed code starts uncovered.
+- **Finding:** a security issue at a node in the code (a function, modifier, state variable, or contract), optionally with the entrypoint it was found through.
+- **Coverage:** which entrypoints each tool has reviewed. Recording a finding marks entrypoints partially covered by your tool: the one it was found through, or, without one, every entrypoint that reaches its node. Marking an entrypoint covered says you reviewed it end to end, with or without findings.
+- **Borrowing:** when a sync adds a version, coverage carries over for entrypoints whose execution path is unchanged, and findings carry over wherever the code they're on is unchanged. Only new and changed code starts uncovered.
 
 Full ids and short ids work everywhere.
 
@@ -46,9 +46,11 @@ Run these at the start of every session, from the repository root. Each does not
 
 1. **Check:** `bevor status --json`. If `bevor` isn't installed, ask the user to run `curl -fsSL https://bevor.io/install.sh | bash`. If it says you aren't authenticated, ask them to run `bevor login`; it finishes in a browser, which only they can do. Wait for them.
 2. **Link:** if `workspace` or `project` is `null`, run `bevor link`. It links automatically when there's only one choice. Otherwise ask the user which project this codebase belongs to, since findings land there, and run `bevor link --workspace WORKSPACE_ID --project PROJECT_ID` (ids from `bevor workspaces list --json` and `bevor projects list --json`).
-3. **Sync:** `bevor sync --yes --tool TOOL_NAME` ([naming the tool](#naming-the-tool)). It uploads the working directory, waits for the graph, and adds a version to the selected analysis, borrowing what it can from HEAD. If the code is unchanged, it adds nothing. If you have no analyses yet, it starts your first. Sync before every review, so the graph matches the code you're reading.
+3. **Sync:** `bevor sync --yes --tool TOOL_NAME` ([naming the tool](#naming-the-tool)). It uploads the working directory to the linked project, waits for the graph, and adds a version to the selected analysis, borrowing what it can from HEAD. If the code is unchanged, it adds nothing. If you have no analyses yet, it starts your first. Sync before every review, so the graph matches the code you're reading.
 
-Sync ends with a summary of HEAD: how many entrypoints and findings it has, what carried over from the previous version, and which entrypoints your tool hasn't covered yet or has only partially covered, by name, short id, and file. That's your work list.
+   Syncing uploads the code to the user's own Bevor project. When `bevor status` shows you authenticated and linked, the user has already set this repository up for it, so sync without asking. When linking needed their choice of project (step 2), that choice is the go-ahead.
+
+Sync ends with a summary of HEAD: how many entrypoints and findings it has, what carried over from the previous version, the findings that need review by name and id, and which entrypoints your tool hasn't covered yet or has only partially covered, by name, short id, and file. That's your work list.
 
 When sync can't continue, it says why:
 
@@ -61,9 +63,9 @@ Keep working in the selected analysis. A separate one (`bevor analyses new --yes
 
 ## Review
 
-1. **Load what's known.** The sync summary already lists the entrypoints your tool hasn't covered. If it reports findings, `bevor findings list --json` lists them, including borrowed ones, each with its `location` and `file`. `bevor analyses coverage --json` shows which tools covered each entrypoint, if you need more than the summary.
+1. **Load what's known.** The sync summary already lists the entrypoints your tool hasn't covered. If it reports findings, `bevor findings list --json` lists them as a JSON array. Each finding has `id`, `name`, `type`, `level`, `tool`, `explanation`, `recommendation`, the `node` it's on and its `file`, `entrypoint` when one is set, `carried` when it came from the previous version (`exact`, or `partial` when its code changed), and `needs_review`. Fields without a value are left out. `bevor analyses coverage --json` shows which tools covered each entrypoint, if you need more than the summary.
 2. **Review the entrypoints that need it,** riskiest first: value transfers, privileged state changes, external calls. The graph can tell you what each one reaches and what else touches that code, so you only read the source that matters ([graph navigation](references/graph-navigation.md)). When the code is a few small files you can read in full, read them and skip the graph. You don't have to finish in one session; coverage tells the next session where to resume.
-3. **Recheck borrowed findings** in the code you reviewed against the current source, and update any that changed with `bevor findings edit FINDING_ID --explanation TEXT` (also `--type`, `--level`, `--name`, `--recommendation`, `--poc`; only what you pass changes).
+3. **Recheck findings with `needs_review: true`** against the current source, and update any that changed with `bevor findings edit FINDING_ID --explanation TEXT` (also `--type`, `--level`, `--name`, `--recommendation`, `--poc`; only what you pass changes). Delete any that no longer hold with `bevor findings delete FINDING_ID`. Editing a finding also acknowledges it, which clears `needs_review`. If it still holds as written and needs no edit, `bevor findings acknowledge FINDING_ID` clears it instead.
 4. **Record findings and mark coverage** as you go or at the end (below).
 
 Static analyzers are worth running too. Add their SARIF output as its own batch ([SARIF](references/findings.md#5-sarif)).
@@ -73,8 +75,8 @@ Static analyzers are worth running too. Add their SARIF output as its own batch 
 When HEAD already holds an earlier review and the code has changed since (new commits, a branch switch, edits), `bevor sync --yes --tool TOOL_NAME` adds the new code as a version on the same analysis, and findings and coverage carry forward wherever the code didn't change. Don't start a new analysis, and don't diff the code yourself to decide what to review:
 
 1. The entrypoints sync lists as not covered by your tool are the ones that reach new or changed code, since their coverage didn't carry over. Review those.
-2. If sync reports remediated findings, `bevor analyses diffs --json` shows which. A finding whose code changed was dropped; re-add it if the issue is still there.
-3. Recheck carried-over findings in the code you reviewed against the new source.
+2. Sync lists the findings that need review: they carried onto code that changed. Recheck each one (Review, step 3). Findings carried exactly need nothing.
+3. If sync reports resolved findings, `bevor analyses diffs --json` shows which: items with `kind` `resolved`. A finding is resolved when the code it was on changed past recognition or was removed; that isn't proof of a fix. Re-add it if the issue is still there.
 
 Tell the user what carried over and what you reviewed again.
 
@@ -91,21 +93,21 @@ level: high
 name: Withdraw sends ETH before updating balances
 explanation: Preconditions, attack path, and effect.
 recommendation: Update balances before the external call.
-location: Vault.withdraw
+node: Vault.withdraw
 ---
 type: access-control
 level: medium
 name: Owner can set an arbitrary fee
 explanation: Preconditions, attack path, and effect.
-location: src/Vault.sol:88-91
+node: src/Vault.sol:88-91
 EOF
 ```
 
-- **Required:** `type`, `level` (`critical`, `high`, `medium`, `low`), `name`, `explanation`, `location`. Optional: `recommendation`, `poc`, `entrypoint`.
-- **`location`:** the function, modifier, or state variable the issue is in, reachable from an entrypoint. A name (`Vault.withdraw`), a node id, or a file and line (`src/Vault.sol:42` or `src/Vault.sol:42-50`). A line or range inside a function moves to that function, including one that runs past its end. A contract, a pragma, or code no entrypoint reaches is rejected; put the finding on the function where the issue takes effect.
-- **Where it lands:** on every entrypoint that reaches the location. `entrypoint` narrows it to one.
+- **Required:** `type`, `level` (`critical`, `high`, `medium`, `low`), `name`, `explanation`, `node`. Optional: `recommendation`, `poc`, `entrypoint`.
+- **`node`:** the code the issue is in: a function, modifier, state variable, or contract. A name (`Vault.withdraw`), a node id, or a file and line (`src/Vault.sol:42` or `src/Vault.sol:42-50`). A line or range resolves to the smallest node containing it, so a statement lands on its function and a range that runs past a function's end lands on its contract. Put the finding on the function where the issue takes effect. A line no node contains, like a pragma, is rejected.
+- **`entrypoint`:** the entrypoint you found the issue through, when you did; it must reach the node. A finding on an entrypoint takes that entrypoint without it. With one, that entrypoint is marked partially covered; without one, every entrypoint that reaches the node is.
 
-The command prints each stored finding's id and the node it landed on. Anything it couldn't place is listed with the reason, and the command exits 1; the rest are stored, so fix and re-add only those. One finding also works as flags (`--type`, `--level`, `--name`, `--explanation`, `--location`). More on formats and fields: [writing findings](references/findings.md#3-write-them).
+The command prints each stored finding's id and the node it landed on. Anything it couldn't place is listed with the reason, and the command exits 1; the rest are stored, so fix and re-add only those. One finding also works as flags (`--type`, `--level`, `--name`, `--explanation`, `--node`). More on formats and fields: [writing findings](references/findings.md#3-write-them).
 
 Once you've reviewed an entrypoint end to end, mark it fully covered, with or without findings:
 
@@ -113,7 +115,7 @@ Once you've reviewed an entrypoint end to end, mark it fully covered, with or wi
 bevor analyses cover ENTRYPOINT [ENTRYPOINT ...] --tool TOOL_NAME
 ```
 
-Each `ENTRYPOINT` is a node id, a name that matches exactly one node, or a file and line, like any [node argument](references/graph-navigation.md#questions-to-ask-it). Anything it can't mark is listed with the reason, and it exits 1.
+Each `ENTRYPOINT` is a node id, a name that matches exactly one entrypoint, or a file and line, like any [node argument](references/graph-navigation.md#questions-to-ask-it). Prefer the short ids the sync summary lists when you have them: a name several entrypoints share, like `constructor`, is refused. Anything it can't mark is listed with the reason, and it exits 1.
 
 ### Naming the tool
 
@@ -128,10 +130,10 @@ Pass `--tool TOOL_NAME` to `sync`, `findings add` (except for SARIF), `analyses 
 
 ## Finish
 
-You're done when your findings are stored and the entrypoints you reviewed are marked covered. Tell the user what you found, what you reviewed, and which borrowed findings you rechecked. Exact flags for any command: `bevor COMMAND --help`.
+You're done when your findings are stored and the entrypoints you reviewed are marked covered. Tell the user what you found, what you reviewed, and which carried findings you rechecked. Exact flags for any command: `bevor COMMAND --help`.
 
 ## Judgment
 
 - A graph edge is a structural fact. Reachability isn't a vulnerability, and a missing edge isn't proof of safety.
-- A borrowed finding needs rechecking against the new source. "Remediated" after a rename isn't a fix.
+- A finding with `needs_review` needs rechecking against the new source. "Resolved" means the code changed, not that the issue was fixed.
 - Finding nothing doesn't mean the code is safe.

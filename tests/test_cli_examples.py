@@ -31,7 +31,7 @@ class CliExamples(unittest.TestCase):
             findings = [f for example in examples for f in FindingYamlParser.from_text(example).parse_many()]
         self.assertEqual(len(findings), 3)
         for finding in findings:
-            self.assertIsInstance(finding["location"], str)
+            self.assertIsInstance(finding["node"], str)
         self.assertEqual(findings[0]["level"], "high")
 
 

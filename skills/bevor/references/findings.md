@@ -14,7 +14,7 @@ Before writing, compare against `bevor findings list --json` (`--level` and `--t
 bevor findings edit FINDING_ID --level medium --explanation "Updated text."
 ```
 
-`--type`, `--level`, `--name`, `--explanation`, `--recommendation`, and `--poc` are each optional; `--recommendation ""` clears it. `--file edit.yaml` takes the same fields as YAML. A finding's location can't be edited: delete it (`bevor findings delete FINDING_ID`) and add it again.
+`--type`, `--level`, `--name`, `--explanation`, `--recommendation`, and `--poc` are each optional; `--recommendation ""` clears it. `--file edit.yaml` takes the same fields as YAML.
 
 ## 3. Write them
 
@@ -26,7 +26,7 @@ Writes go to HEAD, or the version given with `--version`, as soon as they run, s
 | A YAML file with one or more findings | `bevor findings add findings.yaml --tool TOOL_NAME` |
 | A directory of YAML files | `bevor findings add findings/ --tool TOOL_NAME` |
 | JSON: a list of findings, or an object with a `findings` list | `bevor findings add findings.json --tool TOOL_NAME` |
-| One finding as flags | `bevor findings add --tool TOOL_NAME --type TYPE --level LEVEL --name NAME --explanation TEXT --location NODE` |
+| One finding as flags | `bevor findings add --tool TOOL_NAME --type TYPE --level LEVEL --name NAME --explanation TEXT --node NODE` |
 | A static analyzer's SARIF output | `bevor findings add results.sarif` |
 
 In YAML, each finding is one document; separate several with `---`. JSON uses the same fields.
@@ -37,17 +37,17 @@ level: high
 name: Withdraw sends ETH before updating balances
 explanation: Preconditions, attack path, and effect.
 recommendation: Update balances before the external call.
-location: src/Vault.sol:42-50
+node: src/Vault.sol:42-50
 entrypoint: Vault.withdraw
 ```
 
-`location` and `entrypoint` take the same forms as the [graph commands](graph-navigation.md#questions-to-ask-it): a node id, a name, or a file and line. A name must match exactly one node. For columns or offsets, use a mapping with `strategy: physical`, `uri`, and the region keys (`startLine`/`endLine`, optionally `startColumn`/`endColumn`; or `charOffset`/`charLength`; or `byteOffset`/`byteLength`).
+`node` and `entrypoint` take the same forms as the [graph commands](graph-navigation.md#questions-to-ask-it): a node id, a name, or a file and line. A name must match exactly one node. For columns or offsets, use a mapping with `strategy: physical`, `uri`, and the region keys (`startLine`/`endLine`, optionally `startColumn`/`endColumn`; or `charOffset`/`charLength`; or `byteOffset`/`byteLength`).
 
 ### Where a finding lands
 
-A location must be reachable from an entrypoint: a function, modifier, or state variable on its call chain. A file and line resolves to the smallest node containing it; when that's a statement, it moves to the innermost enclosing node an entrypoint reaches, and a range that runs past the end of a function moves to the function it starts in. A contract, a pragma, or code no entrypoint reaches is rejected with the reason.
+`node` can be any node: a function, modifier, state variable, or contract, whether or not an entrypoint reaches it. A file and line resolves to the smallest node containing it: a statement lands on its function, and a range that runs past the end of a function lands on its contract. A line no node contains, like a pragma, is rejected with the reason.
 
-The finding goes on every entrypoint that reaches its location. With `entrypoint`, it goes on that one, which must reach it. Either way, those entrypoints are marked partially covered by the tool.
+`entrypoint` is the entrypoint the issue was found through, and must reach the node. A finding whose node is an entrypoint takes that entrypoint when none is given. Coverage follows the entrypoint: with one, that entrypoint is marked partially covered by the tool; without one, every entrypoint that reaches the node is, and none is when no entrypoint reaches it.
 
 ## 4. Fields
 
@@ -59,8 +59,8 @@ The finding goes on every entrypoint that reaches its location. With `entrypoint
 | `explanation` | yes | Preconditions, attacker capabilities, the step-by-step path, and the effect. |
 | `recommendation` | no | A concrete fix. |
 | `poc` | no | Reproduction steps or a test reference. |
-| `location` | yes | A node id, a name, or a file and line range. |
-| `entrypoint` | no | The one entrypoint to put the finding on ([where it lands](#where-a-finding-lands)). |
+| `node` | yes | The code the issue is in: a node id, a name, or a file and line range. |
+| `entrypoint` | no | The entrypoint the issue was found through ([where it lands](#where-a-finding-lands)). |
 
 The tool isn't a field; it's `--tool` on the command ([naming the tool](../SKILL.md#naming-the-tool)).
 
@@ -74,4 +74,4 @@ Add a static analyzer's SARIF output directly rather than rewriting it as YAML.
 
 ## 6. What the command tells you
 
-`bevor findings add` prints each stored finding's id, name, and the node it landed on. Pass `--json` for `{"results": [...], "skipped": [...]}` instead. Anything not stored is listed with the reason, and the command exits 1. The rest are stored, so fix the location or entrypoint of only the skipped ones and add those again; re-adding the whole file would duplicate the others.
+`bevor findings add` prints each stored finding's id, name, and the node it landed on. Pass `--json` for `{"results": [...], "skipped": [...]}` instead. Anything not stored is listed with the reason, and the command exits 1. The rest are stored, so fix the node or entrypoint of only the skipped ones and add those again; re-adding the whole file would duplicate the others.
