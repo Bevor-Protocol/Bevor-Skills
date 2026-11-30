@@ -36,7 +36,7 @@ skills/bevor/
 tests/
 ├── trigger_cases.json           # Selection scenarios
 ├── test_skill.py                # Structure and scope checks
-└── test_cli_examples.py         # Examples checked against the CLI's parser
+└── test_cli_examples.py         # Finding examples are valid YAML with the required fields
 
 .github/workflows/
 └── validate.yml                 # Pull request and main-branch checks
@@ -84,12 +84,12 @@ Affected clients, package versions, or remote semantics, if applicable.
 Use an active Python **3.13+** virtual environment. From the repository root:
 
 ```bash
-python -m pip install bevor-cli
+python -m pip install pyyaml
 python -m unittest discover -s tests -v
 git diff --check
 ```
 
-The tests don't need Bevor credentials or make remote requests. Run them with the CLI installed; otherwise the example-parser test is skipped.
+The tests don't need Bevor credentials, the CLI, or remote requests.
 
 For workflow changes, also run [Actionlint](https://github.com/rhysd/actionlint). For agent-facing behavior, test a realistic prompt with the changed skill and report the client, model, effort setting where available, and result. Name the clients actually tested; compatibility with the skill format is not evidence of identical behavior across all clients.
 
