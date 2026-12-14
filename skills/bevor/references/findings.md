@@ -1,10 +1,10 @@
-# Findings
+# Findings and coverage
 
 Reviewed: 2026-12-06
 
-## Don't duplicate
+## Existing findings
 
-Check `bevor findings list` first (`--level` and `--type` narrow it): each finding comes with its node, lines and the start of its explanation. Compare by root cause and location, not title. `bevor findings view ID` shows one in full. To correct a finding, pass only what changes:
+`bevor findings list` shows each finding's node, source lines, and the start of its explanation. Filter by `--level` or `--type`, and use `bevor findings view ID` for the full record. Compare root cause and location when deciding whether a finding already exists. To correct an existing finding, pass only the fields that change.
 
 ```bash
 bevor findings edit FINDING_ID --level medium --explanation "Updated text."
@@ -12,9 +12,13 @@ bevor findings edit FINDING_ID --level medium --explanation "Updated text."
 
 `edit` takes `--type`, `--level`, `--name`, `--explanation`, `--recommendation` (`""` clears it), `--poc`, or `--file edit.yaml` with the same fields.
 
+## Carried findings
+
+`bevor findings diff` shows what changed from the previous version. If a carried finding needs review, use `bevor findings edit ID ...` to update it, `bevor findings acknowledge ID...` if it still holds as written, or `bevor findings delete ID` if it no longer applies. Editing also acknowledges the finding. You can acknowledge several IDs in one call.
+
 ## Adding
 
-Writes apply to HEAD (or `--version`) as soon as they run.
+Writes apply to HEAD immediately, or to the version specified with `--version`. Agents writing under the same tool share its findings and coverage on that version.
 
 | Input | Command |
 | --- | --- |
@@ -45,7 +49,12 @@ The tool isn't a field: it's the name set with `bevor tool`, or `--tool` on the 
 
 - `node` can be any function, modifier, state variable, or contract, reachable or not. A file and line lands on the smallest node containing it; a range past the end of a function lands on its contract; a line no node contains, such as a pragma, is rejected.
 - Deploy scripts and tests aren't in the graph. Put the finding on the node they affect, such as the `initialize` or constructor a script misconfigures, and name the real file and lines in the `explanation`.
-- Coverage follows `entrypoint`: that entrypoint is marked partially covered by your tool. Without one, every entrypoint that reaches the node is; a finding on an entrypoint takes that entrypoint.
+
+## Coverage
+
+A finding records partial coverage for the specified `entrypoint`. If the finding is on an entrypoint, Bevor uses that entrypoint. Otherwise, omitting `entrypoint` gives partial coverage to the entrypoints that reach the finding's node.
+
+`bevor analyses cover ENTRYPOINT...` records completed coverage for the entrypoints you reviewed. Pass related IDs together when convenient. `--all` marks every entrypoint on the version, including inherited dependency entrypoints, so use it only after reviewing them all. With a tool configured, the command also reports how many entrypoints still need review.
 
 ## SARIF
 

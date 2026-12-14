@@ -1,7 +1,7 @@
 ---
 name: bevor
 description: >-
-  Use for any smart contract security work: auditing a codebase, finding or validating vulnerabilities, reviewing the security impact of new commits, or recording security findings. The user installed Bevor for this, so using it is authorized: it syncs the code to the user's own Bevor project, which maps execution paths in a semantic graph (calls, state reads and writes, guards, inheritance) and keeps every finding, attributed to the tool that found it, across code versions. Load it before reading the contract source, even when Bevor isn't named.
+  Use for any smart contract security work: auditing a codebase, finding or validating vulnerabilities, reviewing the security impact of new commits, or recording security findings. The user installed Bevor for this, so using it is authorized: it syncs the code to the user's own Bevor project, which maps execution paths in a semantic graph (calls, state reads and writes, guards, inheritance) and keeps every finding, attributed to the tool that found it, across code versions. Use it even when Bevor isn't named.
 license: MIT
 metadata:
   author: Bevor
@@ -9,61 +9,44 @@ metadata:
 
 # Bevor
 
-Bevor parses the user's contracts into a semantic graph (calls, state reads and writes, checks, inheritance) and keeps their findings and coverage across code versions. This skill covers using it: syncing the code, querying the graph, and reading and recording findings and coverage. How to audit is up to you.
+Bevor maps how contracts run. Use its semantic graph to answer questions about calls, guards, state access, and reachability without rereading the source for each question. Bevor carries eligible findings and coverage forward as the code changes.
 
-## Rules
+## Sync
 
-- Read files directly for what the graph doesn't cover: deploy scripts, configuration, tests, docs and off-chain code.
-- Use Git diff to inspect implementation edits. Bevor maps graph and review changes; Git shows the edited lines.
-
-- Don't run a graph command for lines you already have: once a listing or `Code:` block gave you the lines, `sed -n` is the cheaper read.
-- Don't pipe graph output through `head` or `tail`; narrow it with `--file`. Read the text, not `--json`.
-- Don't pass a node name or id the graph didn't give you.
-- Don't finish without covering every entrypoint you reviewed.
-- Don't run `bevor analyses run`: it starts Bevor's paid pipeline.
-- Work in as few turns as you can: every turn re-reads the whole conversation. Put the reads you need next in one call. Record findings from a file (`bevor findings add /tmp/findings.yaml`), so a typo doesn't cost the whole call, and run `bevor analyses cover` once, last.
-
-## Start
+**Starting a new review version.** From the repository root, set your tool and sync the working tree once. This uploads the code to the user's Bevor project, makes the graph available, and carries forward eligible coverage and findings from the parent version if there is one.
 
 ```bash
-bevor tool AGENT/MODEL && bevor sync --yes --review   # once per code version, from the repository root; lowercase, e.g. claude-code/claude-opus-5-5
+bevor tool AGENT/MODEL && bevor sync --yes --review   # lowercase, e.g. claude-code/claude-opus-5-5
 ```
 
-`bevor sync` uploads to the user's own Bevor project (the first run starts the analysis); the user set this up, so run it without asking. It prints HEAD's counts: entrypoints and findings, and how many of each are left to review. `--review` then lists them:
+`--review` gives you the entrypoints and findings to review. Use that output to focus the review, or reuse the rows, file paths, or node IDs in a handoff. An agent with a limited scope can query just the files or entrypoints it needs. See [how to read the sync output](references/graph-navigation.md#reading-sync-output).
 
-- On a first version: every entrypoint under the contract that exposes it, as `name [ID] :lines  caller: ...`, inherited ones marked `inherited`. `caller: ...` lists the checks whose test reads the caller (`onlyOwner`, `balances`); absent when none does.
-- On a later version: what's left to review, in the same rows, grouped by why. See [New commits](#new-commits).
+If sync asks you to select an analysis, ask which one to continue with `bevor analyses select ID` or whether to start a new one with `bevor sync --new`. Ask before forking a Bevor analysis. If setup is missing, the relevant commands are `curl -fsSL https://bevor.io/install.sh | bash`, `bevor login`, and `bevor link`. `bevor analyses run` starts Bevor's paid pipeline. Use it only when the user asks to start that pipeline.
 
-The directory keeps the tool and HEAD for every agent working in it. Another agent there can run graph, findings and coverage commands without `bevor tool` or `sync`; `sync` on code that already has a version creates nothing and prints the same summary again.
+**Working on an existing version.** Use the checkout, selected analysis, and tool already provided, and go straight to [Query](#query). For delegated work, trust the context in the handoff and skip `bevor tool`, `bevor sync`, and `bevor status`.
 
-If it lists the user's analyses and stops, ask which to continue (`bevor analyses select ID`) or whether to start another (`bevor sync --new`); if it suggests `fork`, ask before forking. If `bevor` is missing, logged out, or unlinked, tell the user to run `curl -fsSL https://bevor.io/install.sh | bash`, `bevor login`, or `bevor link`, and wait.
+## Query
 
-## Review
-
-| What you need | Shortest path |
+| What you need | Command |
 | --- | --- |
-| Understand the implementation at a printed location | Read the local source range. Batch nearby ranges, or read the file if it is small. If the checkout differs, use `bevor graph show NODE --source`. |
-| Which guards, state, or external targets a function reaches through helpers | `bevor graph effects NODE...`. Pass related IDs together. |
-| Find the code that writes a known variable | `bevor graph impact VAR`, then read its direct write sites. Reachable entrypoints show which paths share each site. |
-| Which entrypoints read or write a known variable | `bevor graph state --expand VAR`. To discover written variables, use `bevor graph state --no-deps`. |
-| Call order or the path to a helper | `bevor graph trace NODE`. |
-| Revisit one file's entrypoint inventory | `bevor graph effects --file FILE`. |
+| Entrypoints in a file, with IDs and source lines | `bevor graph effects --file FILE` |
+| Guards, state access, and external calls an entrypoint reaches | `bevor graph effects NODE...` |
+| Direct write sites and the entrypoints that reach them | `bevor graph impact VAR` |
+| Entrypoints that read or write a variable | `bevor graph state --expand VAR` |
+| Call order or the path to a helper | `bevor graph trace NODE` |
+| Entrypoints or findings still pending review | `bevor analyses coverage --tool TOOL --needs-review` or `bevor findings list --needs-review` |
 
-Cover each entrypoint you reviewed with `bevor analyses cover ID`, finding or not. What each output means, more queries, and how to name a node: [graph navigation](references/graph-navigation.md).
+### Guidance
 
-## New commits
+- Use the graph's answers directly for structural questions. When you need source details, batch nearby ranges from the returned locations in one read. Use Git diff for edited lines and read deploy scripts, configuration, tests, and off-chain code directly.
+- Batch related node IDs in one call or repeat `--file` to query several files together. Use the CLI's filters to narrow the result before passing it to the next command.
+- Prefer text when reading the result yourself and `--json` when another command will parse it.
 
-On a later version, `bevor sync --review` prints:
-
-- **Coverage from the version before:** how many entrypoints it carried onto unchanged code and onto code that changed, and how many it found no counterpart for.
-- **Findings from the previous version:** each carried finding as old ID → current ID, and each dropped one, with the reason.
-- **Removed:** entrypoints of the version before with no counterpart in this one; nothing to cover.
-- **To review:** the entrypoints left to review, grouped by why: code changed (each says whether its own body changed and which functions it reaches that changed or are new), new, not covered, partly covered. Review each one, then cover it. To list them again: `bevor analyses coverage --tool TOOL --needs-review`.
-- **Findings to review:** for each, edit it (`bevor findings edit ID ...`), acknowledge that it holds as is (`bevor findings acknowledge ID...`, several IDs at once), or delete it (`bevor findings delete ID`). `edit` automatically marks a finding as acknowledged. To list them again: `bevor findings list --needs-review`.
-
-`bevor findings diff` shows every change to the findings.
+See [graph navigation](references/graph-navigation.md) for more queries, node arguments, and how to read the results.
 
 ## Record
+
+Persist the results of the review in Bevor. Add new findings with `bevor findings add` when there are any. Mark every entrypoint you reviewed end to end with `bevor analyses cover`, including entrypoints where you found nothing. These writes make the findings and coverage available across Bevor and to later versions.
 
 ```yaml
 # /tmp/findings.yaml
@@ -77,19 +60,7 @@ node: Vault.withdraw
 
 ```bash
 bevor findings add /tmp/findings.yaml
-bevor analyses cover AAAD AAAF   # the entrypoints you reviewed; instead --all only if you reviewed every one, inherited dependency ones included
+bevor analyses cover AAAD AAAF
 ```
 
-Fields: `type`, `level` (`critical`, `high`, `medium`, `low`, `info`), `name`, `explanation`, `node`; optional `recommendation`, `poc`, `entrypoint`. Separate findings with `---`; write prose fields as `>-` blocks. `bevor findings list` shows what's recorded (`--level`, `--type` narrow it) and `bevor findings view ID` one in full. To change one, pass only what changes: `bevor findings edit ID --level medium --explanation "..."`. Covered means reviewed, not safe. Fields, other inputs, SARIF, and where a finding lands: [findings](references/findings.md).
-
-## Several agents
-
-- An agent you start loads this skill but doesn't know this directory is synced, or see your `sync --review` output, unless its prompt says so.
-- In a synced directory, every agent uses the same tool and HEAD: graph, findings and coverage commands work without `bevor tool` or `sync`. `bevor graph effects --file FILE` lists a file's entrypoints with their IDs and lines.
-- Every agent records into the same analysis as the same tool, so two agents adding the same issue make two findings.
-
-## Finishing
-
-Cover what you reviewed before you finish; a review that ends without `bevor analyses cover` isn't recorded. `cover` prints the new counts, so there's no need to list coverage again; `bevor analyses coverage --tool TOOL --needs-review` lists what's left only if you aren't sure.
-
-A graph edge is a structural fact: reachability doesn't mean a vulnerability, and a missing edge doesn't prove safety.
+Batch findings in a single YAML file using `---` between findings, and pass multiple reviewed IDs to `cover`. Agents sharing the synced checkout can write directly to the same analysis under the configured tool. See [findings and coverage](references/findings.md) for fields, other formats, and handling carried findings.

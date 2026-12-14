@@ -2,6 +2,20 @@
 
 Reviewed: 2026-12-09
 
+## Reading sync output
+
+`bevor sync --review` prints HEAD's counts and the review list. On the first version, it lists entrypoints under the contracts that expose them, marking inherited entries. Each row gives a node ID and source lines. A `caller` label identifies checks whose test reads the caller.
+
+On a later version, the output summarizes carryover from the parent and separates these results.
+
+- **Coverage carried forward** counts entrypoints with retained coverage and entries without a counterpart in the new version.
+- **Findings from the previous version** maps carried finding IDs to their current IDs and gives the reasons for dropped findings.
+- **Removed** lists earlier entrypoints with no current counterpart.
+- **To review** groups current entrypoints by reason, such as changed code, new code, missing coverage, or partial coverage. Changed entries can show changes in the entrypoint itself and in the code it reaches.
+- **Findings to review** lists carried findings that need rechecking. See [carried findings](findings.md#carried-findings).
+
+Use the supplied review rows or the [scoped queries](../SKILL.md#query) to revisit the review list from an existing synced version.
+
 ## More queries
 
 | Question | Command |
@@ -19,7 +33,18 @@ Reviewed: 2026-12-09
 
 `effects`, `trace`, `impact` and `state` follow resolved execution: a write in a helper counts for every entrypoint that reaches it, and a write through a storage reference counts against the variable it hits. `graph edges` is the raw graph without either, so use it only for what the others don't answer.
 
-Every node prints as `name [ID]`, and either part works as `NODE`. Listings end each node with its lines in the file (`:50-59`): read them with `sed -n '50,59p' FILE`. `show`, `effects` and `impact` take several nodes at once. With a name several nodes share, `effects` shows each implemented function among them and skips interfaces. `--ids` adds short ids to effects. `graph nodes` and `graph edges` show 10 results by default: pass `--limit 0`, or narrow with `--file`. `effects` takes `--file` once per file, several in one call; a file without entrypoints (an interface, a library) says so. `--no-deps` leaves out dependency code.
+## Batching and output
+
+`show`, `effects`, and `impact` accept several node arguments in one call. To list entrypoints from several files, repeat `--file` on `effects`. Use `--no-deps` to focus on user code.
+
+```bash
+bevor graph effects --file src/Vault.sol --file src/Router.sol
+bevor graph effects AAAD AAAF --json
+```
+
+The first command gives a text inventory. The second gives structured effects for a script to consume. Narrow the query with CLI filters before piping output so the next step receives the relevant rows. `graph nodes` and `graph edges` show 10 rows by default. Narrow by file where supported or use `--limit 0` for all matches.
+
+Listings give `name [ID]` and source lines such as `:50-59`. For a source detail outside the graph's output, use the location to read the relevant range, for example `sed -n '50,59p' FILE`. Use `bevor graph show NODE... --source` for source from the synced version. `--ids` adds short IDs for variables and call targets in effects. Given a name shared by several nodes, `effects` shows the implemented matches.
 
 ## Naming a node
 
@@ -74,4 +99,4 @@ Code:
 
 ## Outside the graph
 
-The graph covers contracts, not configuration, deploy scripts, tests, or off-chain code. Read those files directly.
+The graph describes structural reachability and behavior in the synced contracts. Use the relevant source and context to judge whether that behavior is a vulnerability. Check configuration, deployment, tests, and off-chain behavior in their own files.
