@@ -1,77 +1,60 @@
 # Findings
 
-## 1. What counts as a finding
+Reviewed: 2026-12-06
 
-A finding needs a root cause, an attacker-reachable path to it, and a concrete effect. Before recording one, try to refute it: check every guard, modifier, and precondition on the path, and confirm the required state can occur. Leave out style issues, gas tweaks, and linter noise without a security effect.
+## Don't duplicate
 
-Record suspected issues you couldn't confirm too: Bevor is the record a person reviews. Say in the `explanation` what's unconfirmed and what would confirm or rule it out.
-
-## 2. Check what's already recorded
-
-Before writing, compare against `bevor findings list --json` (`--level` and `--type` narrow it) by root cause, location, affected asset, and attack path, not by title. Don't record a finding twice. To correct one, pass only the fields that change:
+Check `bevor findings list` first (`--level` and `--type` narrow it): each finding comes with its node, lines and the start of its explanation. Compare by root cause and location, not title. `bevor findings view ID` shows one in full. To correct a finding, pass only what changes:
 
 ```bash
 bevor findings edit FINDING_ID --level medium --explanation "Updated text."
 ```
 
-`--type`, `--level`, `--name`, `--explanation`, `--recommendation`, and `--poc` are each optional; `--recommendation ""` clears it. `--file edit.yaml` takes the same fields as YAML.
+`edit` takes `--type`, `--level`, `--name`, `--explanation`, `--recommendation` (`""` clears it), `--poc`, or `--file edit.yaml` with the same fields.
 
-## 3. Write them
+## Adding
 
-Writes go to HEAD, or the version given with `--version`, as soon as they run, so you can record each finding as you validate it. Everything goes through `bevor findings add`:
+Writes apply to HEAD (or `--version`) as soon as they run.
 
-| What you have | Command |
+| Input | Command |
 | --- | --- |
-| Findings as YAML, written inline | `bevor findings add - --tool TOOL_NAME <<'EOF' ... EOF` |
-| A YAML file with one or more findings | `bevor findings add findings.yaml --tool TOOL_NAME` |
-| A directory of YAML files | `bevor findings add findings/ --tool TOOL_NAME` |
-| JSON: a list of findings, or an object with a `findings` list | `bevor findings add findings.json --tool TOOL_NAME` |
-| One finding as flags | `bevor findings add --tool TOOL_NAME --type TYPE --level LEVEL --name NAME --explanation TEXT --node NODE` |
-| A static analyzer's SARIF output | `bevor findings add results.sarif` |
+| Inline YAML | `bevor findings add - <<'EOF' ... EOF` |
+| A YAML file or a directory of them | `bevor findings add findings.yaml` or `bevor findings add findings/` |
+| JSON: a list, or an object with a `findings` list | `bevor findings add findings.json` |
+| One finding as flags | `bevor findings add --type TYPE --level LEVEL --name NAME --explanation TEXT --node NODE` |
+| A static analyzer's SARIF | `bevor findings add results.sarif` |
 
-In YAML, each finding is one document; separate several with `---`. JSON uses the same fields.
+Each YAML document is one finding; separate them with `---`. Write prose fields as `>-` blocks: a plain value breaks on `: ` or a leading backtick. JSON uses the same fields.
 
-```yaml
-type: reentrancy
-level: high
-name: Withdraw sends ETH before updating balances
-explanation: Preconditions, attack path, and effect.
-recommendation: Update balances before the external call.
-node: src/Vault.sol:42-50
-entrypoint: Vault.withdraw
-```
-
-`node` and `entrypoint` take the same forms as the [graph commands](graph-navigation.md#questions-to-ask-it): a node id, a name, or a file and line. A name must match exactly one node. For columns or offsets, use a mapping with `strategy: physical`, `uri`, and the region keys (`startLine`/`endLine`, optionally `startColumn`/`endColumn`; or `charOffset`/`charLength`; or `byteOffset`/`byteLength`).
-
-### Where a finding lands
-
-`node` can be any node: a function, modifier, state variable, or contract, whether or not an entrypoint reaches it. A file and line resolves to the smallest node containing it: a statement lands on its function, and a range that runs past the end of a function lands on its contract. A line no node contains, like a pragma, is rejected with the reason.
-
-`entrypoint` is the entrypoint the issue was found through, and must reach the node. A finding whose node is an entrypoint takes that entrypoint when none is given. Coverage follows the entrypoint: with one, that entrypoint is marked partially covered by the tool; without one, every entrypoint that reaches the node is, and none is when no entrypoint reaches it.
-
-## 4. Fields
+## Fields
 
 | Field | Required | Meaning |
 | --- | --- | --- |
 | `type` | yes | The vulnerability class, such as `reentrancy` or `access-control`. |
-| `level` | yes | `critical`, `high`, `medium`, or `low`. |
+| `level` | yes | `critical`, `high`, `medium`, `low`, or `info` (no direct security impact). |
 | `name` | yes | A short title naming the root cause. |
-| `explanation` | yes | Preconditions, attacker capabilities, the step-by-step path, and the effect. |
+| `explanation` | yes | Preconditions, attacker capabilities, the path, and the effect. |
 | `recommendation` | no | A concrete fix. |
 | `poc` | no | Reproduction steps or a test reference. |
-| `node` | yes | The code the issue is in: a node id, a name, or a file and line range. |
-| `entrypoint` | no | The entrypoint the issue was found through ([where it lands](#where-a-finding-lands)). |
+| `node` | yes | Where the issue is, named as in the [graph commands](graph-navigation.md#naming-a-node). |
+| `entrypoint` | no | The entrypoint it was found through; it must reach the node. |
 
-The tool isn't a field; it's `--tool` on the command ([naming the tool](../SKILL.md#naming-the-tool)).
+The tool isn't a field: it's the name set with `bevor tool`, or `--tool` on the command. For columns or offsets, `node` also takes a mapping with `strategy: physical`, `uri`, and `startLine`/`endLine` (optionally `startColumn`/`endColumn`), `charOffset`/`charLength`, or `byteOffset`/`byteLength`.
 
-## 5. SARIF
+## Where it lands
 
-Add a static analyzer's SARIF output directly rather than rewriting it as YAML.
+- `node` can be any function, modifier, state variable, or contract, reachable or not. A file and line lands on the smallest node containing it; a range past the end of a function lands on its contract; a line no node contains, such as a pragma, is rejected.
+- Deploy scripts and tests aren't in the graph. Put the finding on the node they affect, such as the `initialize` or constructor a script misconfigures, and name the real file and lines in the `explanation`.
+- Coverage follows `entrypoint`: that entrypoint is marked partially covered by your tool. Without one, every entrypoint that reaches the node is; a finding on an entrypoint takes that entrypoint.
 
-- **Tool name:** taken from each run's driver (`runs[].tool.driver.name`); `--tool` isn't accepted. If a driver name doesn't match how that analyzer already appears in Bevor, fix it in the file first.
-- **Location:** a result is placed by its file region. One with only a symbol name goes on the node with that name, in its file when the result gives one. Results whose name matches no node or several are skipped, as are those with no location. The command prints how many results it read and skipped, with the reason for each skip.
-- **Severity:** SARIF levels don't map exactly to Bevor's. Check them after adding.
+## SARIF
 
-## 6. What the command tells you
+Add it directly; don't rewrite it as YAML.
 
-`bevor findings add` prints each stored finding's id, name, and the node it landed on. Pass `--json` for `{"results": [...], "skipped": [...]}` instead. Anything not stored is listed with the reason, and the command exits 1. The rest are stored, so fix the node or entrypoint of only the skipped ones and add those again; re-adding the whole file would duplicate the others.
+- The tool is each run's `runs[].tool.driver.name`, and `--tool` isn't accepted. Fix the name in the file first if it doesn't match how the analyzer already appears in Bevor.
+- Results are placed by file region, or by symbol name if that's all they give. Results matching no node or several, or with no location, are skipped with the reason.
+- SARIF levels don't map exactly to Bevor's; check them after adding.
+
+## Output
+
+`add` prints each stored finding's id, name, and node (`--json`: `{"results": [...], "skipped": [...]}`). If anything is skipped it lists why and exits 1, but the rest are stored: fix and re-add only the skipped ones, or you'll duplicate the others.

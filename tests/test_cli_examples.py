@@ -23,9 +23,9 @@ class CliExamples(unittest.TestCase):
         examples = _yaml_examples(ROOT / "skills/bevor/SKILL.md") + _yaml_examples(
             ROOT / "skills/bevor/references/findings.md"
         )
-        self.assertEqual(len(examples), 2)
+        self.assertEqual(len(examples), 1)
         findings = [doc for example in examples for doc in yaml.safe_load_all(example) if doc]
-        self.assertEqual(len(findings), 3)
+        self.assertEqual(len(findings), 1)
         for finding in findings:
             self.assertLessEqual(REQUIRED, set(finding), finding)
             self.assertIsInstance(finding["node"], str)
