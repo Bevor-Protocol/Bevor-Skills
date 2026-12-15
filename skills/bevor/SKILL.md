@@ -9,19 +9,24 @@ metadata:
 
 # Bevor
 
-Bevor maps how contracts run. Use its semantic graph to answer questions about calls, guards, state access, and reachability without rereading the source for each question. Bevor carries eligible findings and coverage forward as the code changes.
+Bevor maps how contracts run: a semantic graph of calls, guards, state access, and reachability, with findings and coverage kept per tool and carried across code versions.
 
 ## Sync
 
-**Starting a new review version.** From the repository root, set your tool and sync the working tree once. This uploads the code to the user's Bevor project, makes the graph available, and carries forward eligible coverage and findings from the parent version if there is one.
+**Starting a new review version.** From the repository root:
 
 ```bash
 bevor tool AGENT/MODEL && bevor sync --yes --review   # lowercase, e.g. claude-code/claude-opus-5-5
 ```
 
-`--review` gives you the entrypoints and findings to review. Use that output to focus the review, or reuse the rows, file paths, or node IDs in a handoff. An agent with a limited scope can query just the files or entrypoints it needs. See [how to read the sync output](references/graph-navigation.md#reading-sync-output).
+This uploads the working tree to the user's Bevor project (they set this up, so run it without asking), makes it HEAD for every agent in this checkout, and carries eligible findings and coverage over from the previous version. `--review` prints HEAD's counts, then the review queue:
 
-If sync asks you to select an analysis, ask which one to continue with `bevor analyses select ID` or whether to start a new one with `bevor sync --new`. Ask before forking a Bevor analysis. If setup is missing, the relevant commands are `curl -fsSL https://bevor.io/install.sh | bash`, `bevor login`, and `bevor link`. `bevor analyses run` starts Bevor's paid pipeline. Use it only when the user asks to start that pipeline.
+- **First version:** every entrypoint under the contract that exposes it, as `name [ID] :lines  caller: ...`, inherited ones marked. `caller:` lists the checks whose test reads the caller.
+- **Later version:** carried findings as old ID → current ID, removed entrypoints, **To review** (entrypoints grouped by why: code changed, new, not covered, partly covered), and **Findings to review**. To see what changed, `git diff` the files listed under **To review**.
+
+Those IDs are what `graph`, `findings`, and `cover` take, so the queue needs no second lookup. `bevor analyses coverage --tool TOOL --needs-review` and `bevor findings list --needs-review` reprint it when the sync output isn't at hand.
+
+If sync lists analyses and stops, ask which to continue (`bevor analyses select ID`) or whether to start another (`bevor sync --new`); ask before forking. If `bevor` is missing, logged out, or unlinked: `curl -fsSL https://bevor.io/install.sh | bash`, `bevor login`, `bevor link`. `bevor analyses run` starts Bevor's paid pipeline: only when the user asks for it.
 
 **Working on an existing version.** Use the checkout, selected analysis, and tool already provided, and go straight to [Query](#query). For delegated work, trust the context in the handoff and skip `bevor tool`, `bevor sync`, and `bevor status`.
 
@@ -34,19 +39,16 @@ If sync asks you to select an analysis, ask which one to continue with `bevor an
 | Direct write sites and the entrypoints that reach them | `bevor graph impact VAR` |
 | Entrypoints that read or write a variable | `bevor graph state --expand VAR` |
 | Call order or the path to a helper | `bevor graph trace NODE` |
-| Entrypoints or findings still pending review | `bevor analyses coverage --tool TOOL --needs-review` or `bevor findings list --needs-review` |
 
-### Guidance
+- Every call re-reads the whole conversation: put the reads you need next, and the writes that go together, in one call.
+- The graph answers structural questions directly; for source, read the line ranges it returns. Git shows edited lines; deploy scripts, configuration, tests, and off-chain code are read directly.
+- Commands take several IDs, or a repeated `--file`, at once. Text is for reading; `--json` is for another command to parse.
 
-- Use the graph's answers directly for structural questions. When you need source details, batch nearby ranges from the returned locations in one read. Use Git diff for edited lines and read deploy scripts, configuration, tests, and off-chain code directly.
-- Batch related node IDs in one call or repeat `--file` to query several files together. Use the CLI's filters to narrow the result before passing it to the next command.
-- Prefer text when reading the result yourself and `--json` when another command will parse it.
-
-See [graph navigation](references/graph-navigation.md) for more queries, node arguments, and how to read the results.
+[Graph navigation](references/graph-navigation.md): reading each command's output, naming nodes, and more filters.
 
 ## Record
 
-Persist the results of the review in Bevor. Add new findings with `bevor findings add` when there are any. Mark every entrypoint you reviewed end to end with `bevor analyses cover`, including entrypoints where you found nothing. These writes make the findings and coverage available across Bevor and to later versions.
+Writes go to HEAD immediately, shared by every agent recording as the same tool. A review that ends without `cover` isn't recorded.
 
 ```yaml
 # /tmp/findings.yaml
@@ -59,8 +61,14 @@ node: Vault.withdraw
 ```
 
 ```bash
-bevor findings add /tmp/findings.yaml
-bevor analyses cover AAAD AAAF
+bevor findings add /tmp/findings.yaml   # or inline: bevor findings add - <<'EOF' ... EOF
+bevor analyses cover AAAD AAAF          # every entrypoint reviewed, finding or not
 ```
 
-Batch findings in a single YAML file using `---` between findings, and pass multiple reviewed IDs to `cover`. Agents sharing the synced checkout can write directly to the same analysis under the configured tool. See [findings and coverage](references/findings.md) for fields, other formats, and handling carried findings.
+- **Fields:** `type`, `level` (`critical`, `high`, `medium`, `low`, `info`), `name`, `explanation`, and `node` are required; `recommendation`, `poc`, and `entrypoint` are optional. `node` takes a name or ID the graph gave you. Separate findings with `---`; write prose as `>-` blocks.
+- **Existing findings:** `bevor findings list` (`--level`, `--type`) and `bevor findings view ID`. `bevor findings edit ID --level medium --explanation "..."` changes only the fields passed.
+- **Findings to review:** `edit` one, `bevor findings acknowledge ID...` if it holds as written, or `bevor findings delete ID` if it no longer applies. Editing acknowledges it.
+- **Coverage:** `cover` takes several IDs and prints the new counts. `--all` covers every entrypoint instead, inherited dependency ones included, so it's only accurate when each was reviewed.
+- `add`, `acknowledge`, and `cover` can share one call.
+
+[Findings](references/findings.md): JSON and SARIF input, exact locations, writing to another version, and recovering when `add` skips some.
